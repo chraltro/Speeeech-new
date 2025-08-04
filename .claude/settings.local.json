@@ -3,7 +3,10 @@
     "allow": [
       "Bash(gh repo create:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(rm:*)",
+      "WebFetch(domain:scalastic.io)",
+      "Bash(chmod:*)"
     ],
     "deny": []
   }

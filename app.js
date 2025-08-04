@@ -20,6 +20,7 @@ class SpeechApp {
         this.loadAPIKey();
         this.updateTranscriptionCount();
         this.setupAudioContext();
+        this.loadTheme();
     }
 
     // Settings Management
@@ -30,7 +31,7 @@ class SpeechApp {
             saveTranscriptions: true,
             autoStructure: false,
             language: 'auto',
-            model: 'gpt-4o-transcribe'
+            speakerDetection: 'auto'
         };
         
         const saved = localStorage.getItem('speeeech-settings');
@@ -80,14 +81,34 @@ class SpeechApp {
         document.getElementById('transcribeBtn').addEventListener('click', () => this.transcribeAudio());
 
         // Settings modal
-        document.getElementById('settingsBtn').addEventListener('click', () => this.openSettings());
-        document.getElementById('closeSettings').addEventListener('click', () => this.closeSettings());
-        document.getElementById('saveSettings').addEventListener('click', () => this.saveSettingsFromModal());
-        document.getElementById('cancelSettings').addEventListener('click', () => this.closeSettings());
+        const settingsBtn = document.getElementById('settingsBtn');
+        const closeSettings = document.getElementById('closeSettings');
+        const saveSettings = document.getElementById('saveSettings');
+        const cancelSettings = document.getElementById('cancelSettings');
+        const settingsModal = document.getElementById('settingsModal');
+        
+        if (settingsBtn) settingsBtn.addEventListener('click', () => this.openSettings());
+        if (closeSettings) closeSettings.addEventListener('click', () => this.closeSettings());
+        if (saveSettings) saveSettings.addEventListener('click', () => this.saveSettingsFromModal());
+        if (cancelSettings) cancelSettings.addEventListener('click', () => this.closeSettings());
+        if (settingsModal) {
+            settingsModal.addEventListener('click', (e) => {
+                if (e.target === e.currentTarget) this.closeSettings();
+            });
+        }
 
         // Export modal
-        document.getElementById('exportBtn').addEventListener('click', () => this.openExport());
-        document.getElementById('closeExport').addEventListener('click', () => this.closeExport());
+        const exportBtn = document.getElementById('exportBtn');
+        const closeExport = document.getElementById('closeExport');
+        const exportModal = document.getElementById('exportModal');
+        
+        if (exportBtn) exportBtn.addEventListener('click', () => this.openExport());
+        if (closeExport) closeExport.addEventListener('click', () => this.closeExport());
+        if (exportModal) {
+            exportModal.addEventListener('click', (e) => {
+                if (e.target === e.currentTarget) this.closeExport();
+            });
+        }
         document.querySelectorAll('.export-option').forEach(btn => {
             btn.addEventListener('click', (e) => this.exportTranscription(e.currentTarget.dataset.format));
         });
@@ -95,22 +116,36 @@ class SpeechApp {
         // Results controls
         document.getElementById('structureBtn').addEventListener('click', () => this.structureText());
         document.getElementById('clearResultsBtn').addEventListener('click', () => this.clearResults());
-
-        // Model change handling
-        document.getElementById('modelSelect').addEventListener('change', (e) => {
-            this.settings.model = e.target.value;
-            this.saveSettings();
-        });
+        
+        // Test text functionality
+        document.getElementById('useTestTextBtn').addEventListener('click', () => this.useTestText());
+        document.getElementById('clearTestTextBtn').addEventListener('click', () => this.clearTestText());
+        
+        // Theme toggle
+        document.getElementById('themeToggle').addEventListener('click', () => this.toggleTheme());
+        
+        // Structure editing
+        document.getElementById('addSectionBtn').addEventListener('click', () => this.addStructureSection());
+        document.getElementById('resetStructureBtn').addEventListener('click', () => this.resetStructure());
 
         // Language change handling
-        document.getElementById('languageSelect').addEventListener('change', (e) => {
-            this.settings.language = e.target.value;
-            this.saveSettings();
-        });
+        const languageSelect = document.getElementById('languageSelect');
+        if (languageSelect) {
+            languageSelect.addEventListener('change', (e) => {
+                this.settings.language = e.target.value;
+                this.saveSettings();
+            });
+            languageSelect.value = this.settings.language;
+        }
 
-        // Set initial values
-        document.getElementById('modelSelect').value = this.settings.model;
-        document.getElementById('languageSelect').value = this.settings.language;
+        // Speaker detection handling
+        const speakerDetection = document.getElementById('speakerDetection');
+        if (speakerDetection) {
+            speakerDetection.addEventListener('change', (e) => {
+                this.settings.speakerDetection = e.target.value;
+                this.saveSettings();
+            });
+        }
     }
 
     setupFileUpload() {
@@ -330,14 +365,21 @@ class SpeechApp {
             return;
         }
 
-        if (!this.apiKey) {
-            this.showStatus('Please set your OpenAI API key in settings', 'error');
-            this.openSettings();
-            return;
+        // Check if diarization server is available
+        const useDiarization = await this.checkDiarizationServer();
+        
+        if (useDiarization) {
+            this.showStatus('Using local Whisper + Pyannote for speaker diarization...', 'success');
+        } else {
+            if (!this.apiKey) {
+                this.showStatus('Please set your OpenAI API key in settings', 'error');
+                this.openSettings();
+                return;
+            }
+            this.showStatus('Using OpenAI Whisper (no speaker diarization)...', 'success');
         }
 
         this.setTranscriptionLoading(true);
-        this.showStatus('Transcribing audio...', 'success');
 
         try {
             const result = await this.callOpenAITranscription();
@@ -354,7 +396,10 @@ class SpeechApp {
             }
 
             this.updateTranscriptionCount();
-            this.showStatus('Transcription completed successfully!', 'success');
+            
+            const speakerInfo = result.hasSpeakers ? 
+                ` with ${result.speakers?.length || 'multiple'} speakers detected` : '';
+            this.showStatus(`Transcription completed successfully${speakerInfo}!`, 'success');
 
         } catch (error) {
             console.error('Transcription failed:', error);
@@ -365,9 +410,82 @@ class SpeechApp {
     }
 
     async callOpenAITranscription() {
+        // Check if local diarization server is available
+        const useDiarization = await this.checkDiarizationServer();
+        
+        if (useDiarization) {
+            return await this.callDiarizationServer();
+        } else {
+            return await this.callOpenAIWhisper();
+        }
+    }
+
+    async checkDiarizationServer() {
+        try {
+            const response = await fetch('http://localhost:5000/health', {
+                method: 'GET',
+                timeout: 2000
+            });
+            return response.ok;
+        } catch (error) {
+            console.log('Local diarization server not available, using OpenAI');
+            return false;
+        }
+    }
+
+    async callDiarizationServer() {
+        const formData = new FormData();
+        formData.append('audio', this.currentAudio);
+
+        const response = await fetch('http://localhost:5000/transcribe', {
+            method: 'POST',
+            body: formData
+        });
+
+        if (!response.ok) {
+            throw new Error(`Diarization server error: ${response.status}`);
+        }
+
+        const result = await response.json();
+        
+        if (!result.success) {
+            throw new Error(result.error || 'Diarization failed');
+        }
+
+        // Convert diarization result to our format
+        const words = [];
+        let currentTime = 0;
+
+        result.transcription.segments.forEach(segment => {
+            const segmentWords = segment.text.trim().split(/\s+/);
+            segmentWords.forEach(word => {
+                const wordDuration = (segment.end - segment.start) / segmentWords.length;
+                words.push({
+                    word: word,
+                    start: currentTime,
+                    end: currentTime + wordDuration,
+                    confidence: 1.0,
+                    speaker: segment.speaker
+                });
+                currentTime += wordDuration;
+            });
+        });
+
+        return {
+            text: result.transcription.text,
+            words: words,
+            language: result.language,
+            hasWordTimestamps: true,
+            hasSpeakers: true,
+            speakers: result.speakers,
+            segments: result.transcription.segments
+        };
+    }
+
+    async callOpenAIWhisper() {
         const formData = new FormData();
         formData.append('file', this.currentAudio);
-        formData.append('model', this.settings.model);
+        formData.append('model', 'whisper-1');
         
         // Handle language setting
         if (this.settings.language !== 'auto') {
@@ -379,13 +497,9 @@ class SpeechApp {
             formData.append('prompt', this.settings.customPrompt);
         }
 
-        // Set response format based on model capabilities
-        if (this.settings.model === 'whisper-1') {
-            formData.append('response_format', 'verbose_json');
-            formData.append('timestamp_granularities[]', 'word');
-        } else {
-            formData.append('response_format', 'json');
-        }
+        // Always use verbose_json for word-level timestamps
+        formData.append('response_format', 'verbose_json');
+        formData.append('timestamp_granularities[]', 'word');
 
         const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
             method: 'POST',
@@ -402,23 +516,59 @@ class SpeechApp {
 
         const result = await response.json();
         
-        // Process result based on model type
-        if (this.settings.model === 'whisper-1' && result.words) {
-            return {
-                text: result.text,
-                words: result.words,
-                language: result.language,
-                hasWordTimestamps: true
-            };
-        } else {
-            // For GPT-4o models, we need to detect language separately if not specified
-            return {
-                text: result.text,
-                words: null,
-                language: await this.detectLanguage(result.text),
-                hasWordTimestamps: false
-            };
+        // Clean up the transcription with GPT
+        const cleanedText = await this.cleanupTranscription(result.text);
+        
+        return {
+            text: cleanedText,
+            originalText: result.text,
+            words: result.words || [],
+            language: result.language,
+            hasWordTimestamps: true,
+            segments: result.segments || []
+        };
+    }
+
+    async cleanupTranscription(rawText) {
+        if (!this.apiKey) return rawText;
+        
+        try {
+            const response = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${this.apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    model: 'gpt-4o-mini',
+                    messages: [{
+                        role: 'system',
+                        content: `You are a transcription editor. Clean up this raw transcription by:
+                        1. Adding proper punctuation and capitalization
+                        2. Fixing obvious word errors
+                        3. Adding paragraph breaks for natural speech flow
+                        4. If multiple speakers are detected, format as [Speaker 1], [Speaker 2], etc.
+                        5. Keep the same word count and content - only improve formatting and clarity
+                        
+                        Return only the cleaned transcription, no explanations.`
+                    }, {
+                        role: 'user',
+                        content: rawText
+                    }],
+                    temperature: 0.3,
+                    max_tokens: 2000
+                })
+            });
+
+            if (response.ok) {
+                const result = await response.json();
+                return result.choices[0].message.content.trim();
+            }
+        } catch (error) {
+            console.error('Cleanup failed:', error);
         }
+        
+        return rawText; // Return original if cleanup fails
     }
 
     async detectLanguage(text) {
@@ -474,23 +624,47 @@ class SpeechApp {
     displayTranscription(data) {
         const container = document.getElementById('transcriptionText');
         
-        if (data.hasWordTimestamps && data.words) {
-            // Display with clickable words
-            container.innerHTML = data.words.map((word, index) => `
-                <span class="word ${this.getConfidenceClass(word.confidence || 1)}" 
-                      data-start="${word.start}" 
-                      data-end="${word.end}"
-                      data-index="${index}">
-                    ${word.word}
-                </span>
-            `).join(' ');
+        if (data.hasWordTimestamps && data.words && data.words.length > 0) {
+            // Display with clickable words and proper spacing
+            let html = '';
+            let currentSpeaker = null;
+            
+            data.words.forEach((word, index) => {
+                // Check if speaker changed
+                if (word.speaker && word.speaker !== currentSpeaker) {
+                    if (currentSpeaker !== null) {
+                        html += '<br><br>'; // New paragraph for speaker change
+                    }
+                    html += `<span class="speaker-label" data-speaker="${word.speaker}">${word.speaker}</span><br>`;
+                    currentSpeaker = word.speaker;
+                }
+                
+                const confidenceClass = this.getConfidenceClass(word.confidence || 1);
+                const speakerClass = word.speaker ? 'has-speaker' : '';
+                
+                html += `<span class="word ${confidenceClass} ${speakerClass}" 
+                              data-start="${word.start}" 
+                              data-end="${word.end}"
+                              data-index="${index}"
+                              data-speaker="${word.speaker || ''}">${word.word}</span>`;
+                
+                // Add space after word (except before punctuation)
+                if (index < data.words.length - 1) {
+                    const nextWord = data.words[index + 1];
+                    if (!nextWord.word.match(/^[.,!?;:]/)) {
+                        html += ' ';
+                    }
+                }
+            });
+
+            container.innerHTML = html;
 
             // Add click listeners for word playback
             container.querySelectorAll('.word').forEach(wordEl => {
-                wordEl.addEventListener('click', () => this.playWordSegment(wordEl));
+                wordEl.addEventListener('click', () => this.playFromWord(wordEl));
             });
         } else {
-            // Display as regular text with artificial word boundaries
+            // Display cleaned text with artificial word boundaries for testing
             const words = data.text.split(/\s+/);
             container.innerHTML = words.map((word, index) => `
                 <span class="word high-confidence" data-index="${index}">
@@ -499,8 +673,10 @@ class SpeechApp {
             `).join(' ');
         }
 
-        // Set up audio player
-        this.setupAudioPlayer();
+        // Set up audio player only if we have actual audio
+        if (this.currentAudio) {
+            this.setupAudioPlayer();
+        }
     }
 
     getConfidenceClass(confidence) {
@@ -511,25 +687,44 @@ class SpeechApp {
 
     setupAudioPlayer() {
         const audioElement = document.getElementById('audioElement');
+        if (!audioElement || !this.currentAudio) return;
+        
         const audioUrl = URL.createObjectURL(this.currentAudio);
         audioElement.src = audioUrl;
 
         // Update progress bar
         audioElement.addEventListener('timeupdate', () => {
             const progress = (audioElement.currentTime / audioElement.duration) * 100;
-            document.getElementById('progressFill').style.width = `${progress}%`;
-            document.getElementById('currentTime').textContent = this.formatTime(audioElement.currentTime);
+            const progressFill = document.getElementById('progressFill');
+            const currentTime = document.getElementById('currentTime');
+            
+            if (progressFill) progressFill.style.width = `${progress}%`;
+            if (currentTime) currentTime.textContent = this.formatTime(audioElement.currentTime);
         });
 
         audioElement.addEventListener('loadedmetadata', () => {
-            document.getElementById('totalTime').textContent = this.formatTime(audioElement.duration);
+            const totalTime = document.getElementById('totalTime');
+            if (totalTime) totalTime.textContent = this.formatTime(audioElement.duration);
         });
     }
 
-    playWordSegment(wordElement) {
+    playFromWord(wordElement) {
         const audioElement = document.getElementById('audioElement');
         const startTime = parseFloat(wordElement.dataset.start);
-        const endTime = parseFloat(wordElement.dataset.end);
+
+        // If no audio file, just highlight the word briefly
+        if (!this.currentAudio || !audioElement || !audioElement.src) {
+            document.querySelectorAll('.word.playing').forEach(el => {
+                el.classList.remove('playing');
+            });
+            wordElement.classList.add('playing');
+            
+            // Remove highlight after a brief moment
+            setTimeout(() => {
+                wordElement.classList.remove('playing');
+            }, 500);
+            return;
+        }
 
         if (!isNaN(startTime)) {
             // Highlight the word
@@ -538,22 +733,55 @@ class SpeechApp {
             });
             wordElement.classList.add('playing');
 
-            // Play the segment
+            // Play from this word to the end
             audioElement.currentTime = startTime;
             audioElement.play();
 
-            // Stop at end time if available
-            if (!isNaN(endTime)) {
-                const stopHandler = () => {
-                    if (audioElement.currentTime >= endTime) {
-                        audioElement.pause();
-                        wordElement.classList.remove('playing');
-                        audioElement.removeEventListener('timeupdate', stopHandler);
-                    }
-                };
-                audioElement.addEventListener('timeupdate', stopHandler);
-            }
+            // Set up continuous playback highlighting
+            this.setupPlaybackHighlighting();
         }
+    }
+
+    setupPlaybackHighlighting() {
+        const audioElement = document.getElementById('audioElement');
+        
+        // Remove existing listener if any
+        if (this.playbackHandler) {
+            audioElement.removeEventListener('timeupdate', this.playbackHandler);
+        }
+
+        this.playbackHandler = () => {
+            const currentTime = audioElement.currentTime;
+            const words = document.querySelectorAll('.word[data-start]');
+            
+            // Clear previous highlights
+            words.forEach(word => word.classList.remove('playing'));
+            
+            // Find and highlight current word
+            for (let word of words) {
+                const start = parseFloat(word.dataset.start);
+                const end = parseFloat(word.dataset.end);
+                
+                if (currentTime >= start && currentTime <= end) {
+                    word.classList.add('playing');
+                    break;
+                }
+            }
+        };
+
+        audioElement.addEventListener('timeupdate', this.playbackHandler);
+        
+        // Clean up when audio stops
+        const stopHandler = () => {
+            document.querySelectorAll('.word.playing').forEach(el => {
+                el.classList.remove('playing');
+            });
+            audioElement.removeEventListener('ended', stopHandler);
+            audioElement.removeEventListener('pause', stopHandler);
+        };
+        
+        audioElement.addEventListener('ended', stopHandler);
+        audioElement.addEventListener('pause', stopHandler);
     }
 
     formatTime(seconds) {
@@ -564,8 +792,18 @@ class SpeechApp {
     }
 
     showResults() {
-        document.getElementById('resultsSection').hidden = false;
-        document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
+        const resultsSection = document.getElementById('resultsSection');
+        const audioPlayer = document.getElementById('audioPlayer');
+        
+        if (resultsSection) {
+            resultsSection.hidden = false;
+            resultsSection.scrollIntoView({ behavior: 'smooth' });
+        }
+        
+        // Hide audio player if there's no actual audio file
+        if (audioPlayer) {
+            audioPlayer.style.display = this.currentAudio ? 'block' : 'none';
+        }
     }
 
     clearResults() {
@@ -667,11 +905,19 @@ class SpeechApp {
             this.showStatus('No transcription data to export', 'error');
             return;
         }
-        document.getElementById('exportModal').hidden = false;
+        const modal = document.getElementById('exportModal');
+        if (modal) {
+            modal.hidden = false;
+            modal.style.display = 'flex';
+        }
     }
 
     closeExport() {
-        document.getElementById('exportModal').hidden = true;
+        const modal = document.getElementById('exportModal');
+        if (modal) {
+            modal.hidden = true;
+            modal.style.display = 'none';
+        }
     }
 
     async exportTranscription(format) {
@@ -846,21 +1092,28 @@ ${this.transcriptionData.text}`;
     // Settings Modal Management
     openSettings() {
         const modal = document.getElementById('settingsModal');
+        if (!modal) return;
+        
         const apiKeyInput = document.getElementById('apiKeyInput');
         const promptInput = document.getElementById('promptInput');
         const saveTranscriptions = document.getElementById('saveTranscriptions');
         const autoStructure = document.getElementById('autoStructure');
 
-        apiKeyInput.value = this.settings.apiKey;
-        promptInput.value = this.settings.customPrompt;
-        saveTranscriptions.checked = this.settings.saveTranscriptions;
-        autoStructure.checked = this.settings.autoStructure;
+        if (apiKeyInput) apiKeyInput.value = this.settings.apiKey;
+        if (promptInput) promptInput.value = this.settings.customPrompt;
+        if (saveTranscriptions) saveTranscriptions.checked = this.settings.saveTranscriptions;
+        if (autoStructure) autoStructure.checked = this.settings.autoStructure;
 
         modal.hidden = false;
+        modal.style.display = 'flex';
     }
 
     closeSettings() {
-        document.getElementById('settingsModal').hidden = true;
+        const modal = document.getElementById('settingsModal');
+        if (modal) {
+            modal.hidden = true;
+            modal.style.display = 'none';
+        }
     }
 
     saveSettingsFromModal() {
@@ -880,6 +1133,138 @@ ${this.transcriptionData.text}`;
         this.closeSettings();
         
         this.showStatus('Settings saved successfully', 'success');
+    }
+
+    // Theme Management
+    loadTheme() {
+        const savedTheme = localStorage.getItem('speeeech-theme') || 'light';
+        this.setTheme(savedTheme);
+    }
+
+    toggleTheme() {
+        const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+        const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+        this.setTheme(newTheme);
+    }
+
+    setTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        localStorage.setItem('speeeech-theme', theme);
+        
+        const themeIcon = document.querySelector('.theme-icon');
+        themeIcon.textContent = theme === 'light' ? '🌙' : '☀️';
+        
+        const themeToggle = document.getElementById('themeToggle');
+        themeToggle.title = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+    }
+
+    // Test Text Functionality
+    useTestText() {
+        const testTextElement = document.getElementById('testTextInput');
+        
+        if (!testTextElement) {
+            this.showStatus('Test text input not found', 'error');
+            return;
+        }
+        
+        const testText = testTextElement.value.trim();
+        
+        if (!testText) {
+            this.showStatus('Please enter some text to test with', 'error');
+            return;
+        }
+
+        // Parse the test text and create mock transcription data
+        this.transcriptionData = this.parseTestText(testText);
+        this.displayTranscription(this.transcriptionData);
+        this.showResults();
+        this.showStatus('Test text loaded successfully!', 'success');
+    }
+
+    parseTestText(text) {
+        // Auto-detect speakers and parse text intelligently
+        const words = [];
+        let currentTime = 0;
+        let currentSpeaker = 'Speaker 1';
+        let speakerCount = 1;
+        
+        // Split text into sentences for better speaker detection
+        const sentences = text.split(/[.!?]+/).filter(s => s.trim());
+        
+        sentences.forEach((sentence, index) => {
+            // Check if text has explicit speaker format first
+            const speakerMatch = sentence.match(/^\s*\[([^\]]+)\]\s*(.+)$/);
+            if (speakerMatch) {
+                currentSpeaker = speakerMatch[1];
+                sentence = speakerMatch[2];
+            } else {
+                // Auto-detect speaker changes based on patterns
+                // Simple heuristic: every few sentences, switch speaker
+                if (index > 0 && index % 3 === 0 && speakerCount < 3) {
+                    speakerCount++;
+                    currentSpeaker = `Speaker ${speakerCount}`;
+                }
+                
+                // Look for conversation patterns
+                const conversationStarters = /^(Hej|Tak|Ja|Nej|Hvad|Det|Jeg)/i;
+                if (conversationStarters.test(sentence.trim()) && index > 0) {
+                    // Likely a new speaker
+                    const nextSpeaker = currentSpeaker === 'Speaker 1' ? 'Speaker 2' : 'Speaker 1';
+                    currentSpeaker = nextSpeaker;
+                }
+            }
+            
+            const sentenceWords = sentence.trim().split(/\s+/).filter(w => w);
+            
+            sentenceWords.forEach(word => {
+                words.push({
+                    word: word,
+                    start: currentTime,
+                    end: currentTime + 0.5,
+                    confidence: 1.0,
+                    speaker: currentSpeaker
+                });
+                currentTime += 0.6;
+            });
+        });
+
+        return {
+            text: text,
+            words: words,
+            language: 'da', // Danish
+            hasWordTimestamps: true,
+            hasSpeakers: true,
+            speakers: [...new Set(words.map(w => w.speaker))]
+        };
+    }
+
+    clearTestText() {
+        document.getElementById('testTextInput').value = '';
+        this.showStatus('Test text cleared', 'success');
+    }
+
+    // Structure Editing
+    addStructureSection() {
+        const editor = document.getElementById('structureEditor');
+        const sectionId = Date.now();
+        
+        const sectionHTML = `
+            <div class="editable-section" data-section-id="${sectionId}">
+                <div class="section-header">
+                    <input type="text" class="section-title-input" placeholder="Section Title" />
+                    <button class="remove-section-btn" onclick="this.parentElement.parentElement.remove()">×</button>
+                </div>
+                <textarea class="section-content-input" placeholder="Drag text here or type content..."></textarea>
+            </div>
+        `;
+        
+        editor.insertAdjacentHTML('beforeend', sectionHTML);
+        this.showStatus('New section added', 'success');
+    }
+
+    resetStructure() {
+        document.getElementById('structureEditor').innerHTML = '';
+        this.showStatus('Structure reset', 'success');
     }
 
     // Utility Methods

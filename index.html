@@ -14,12 +14,12 @@
         <!-- Header -->
         <header class="header">
             <div class="header-content">
-                <h1 class="logo">
-                    <span class="logo-icon">🎵</span>
-                    SPEEEECH
-                </h1>
+                <h1 class="logo">Speeeech</h1>
                 <div class="header-controls">
-                    <button class="pixel-btn settings-btn" id="settingsBtn">⚙️ SETTINGS</button>
+                    <button class="theme-toggle" id="themeToggle" title="Toggle dark mode">
+                        <span class="theme-icon">🌙</span>
+                    </button>
+                    <button class="pixel-btn settings-btn" id="settingsBtn">Settings</button>
                     <div class="api-status" id="apiStatus">
                         <span class="status-indicator"></span>
                         <span class="status-text">API: Not Connected</span>
@@ -34,8 +34,9 @@
             <section class="input-section">
                 <div class="input-container">
                     <div class="input-tabs">
-                        <button class="tab-btn active" data-tab="upload">📁 UPLOAD</button>
-                        <button class="tab-btn" data-tab="record">🎤 RECORD</button>
+                        <button class="tab-btn active" data-tab="upload">📁 Upload</button>
+                        <button class="tab-btn" data-tab="record">🎤 Record</button>
+                        <button class="tab-btn" data-tab="test">✏️ Test Text</button>
                     </div>
                     
                     <!-- Upload Tab -->
@@ -65,6 +66,24 @@
                         </div>
                     </div>
 
+                    <!-- Test Text Tab -->
+                    <div class="tab-content" id="test-tab">
+                        <div class="test-input-area">
+                            <h3>Test with Existing Transcription</h3>
+                            <p>Paste transcribed text here to test structuring and editing features without re-transcribing:</p>
+                            <textarea id="testTextInput" class="pixel-textarea" rows="8" placeholder="Paste your transcribed text here...
+
+Example format:
+[Speaker 1] Hello, welcome to today's presentation.
+[Speaker 2] Thank you for having me.
+[Speaker 1] Let's start with the overview..."></textarea>
+                            <div class="test-controls">
+                                <button class="pixel-btn primary" id="useTestTextBtn">Use This Text</button>
+                                <button class="pixel-btn" id="clearTestTextBtn">Clear</button>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Processing Options -->
                     <div class="processing-options">
                         <div class="option-group">
@@ -81,14 +100,75 @@
                                 <option value="ja">Japanese</option>
                                 <option value="ko">Korean</option>
                                 <option value="zh">Chinese</option>
+                                <option value="ar">Arabic</option>
+                                <option value="hi">Hindi</option>
+                                <option value="th">Thai</option>
+                                <option value="vi">Vietnamese</option>
+                                <option value="nl">Dutch</option>
+                                <option value="sv">Swedish</option>
+                                <option value="no">Norwegian</option>
+                                <option value="da">Danish</option>
+                                <option value="fi">Finnish</option>
+                                <option value="is">Icelandic</option>
+                                <option value="pl">Polish</option>
+                                <option value="cs">Czech</option>
+                                <option value="sk">Slovak</option>
+                                <option value="hu">Hungarian</option>
+                                <option value="ro">Romanian</option>
+                                <option value="bg">Bulgarian</option>
+                                <option value="hr">Croatian</option>
+                                <option value="sr">Serbian</option>
+                                <option value="sl">Slovenian</option>
+                                <option value="et">Estonian</option>
+                                <option value="lv">Latvian</option>
+                                <option value="lt">Lithuanian</option>
+                                <option value="uk">Ukrainian</option>
+                                <option value="be">Belarusian</option>
+                                <option value="mk">Macedonian</option>
+                                <option value="mt">Maltese</option>
+                                <option value="ga">Irish</option>
+                                <option value="cy">Welsh</option>
+                                <option value="eu">Basque</option>
+                                <option value="ca">Catalan</option>
+                                <option value="gl">Galician</option>
+                                <option value="af">Afrikaans</option>
+                                <option value="sw">Swahili</option>
+                                <option value="am">Amharic</option>
+                                <option value="az">Azerbaijani</option>
+                                <option value="bn">Bengali</option>
+                                <option value="bs">Bosnian</option>
+                                <option value="gu">Gujarati</option>
+                                <option value="he">Hebrew</option>
+                                <option value="id">Indonesian</option>
+                                <option value="kk">Kazakh</option>
+                                <option value="kn">Kannada</option>
+                                <option value="ky">Kyrgyz</option>
+                                <option value="lo">Lao</option>
+                                <option value="ml">Malayalam</option>
+                                <option value="mr">Marathi</option>
+                                <option value="mi">Maori</option>
+                                <option value="my">Myanmar</option>
+                                <option value="ne">Nepali</option>
+                                <option value="ps">Pashto</option>
+                                <option value="fa">Persian</option>
+                                <option value="si">Sinhala</option>
+                                <option value="ta">Tamil</option>
+                                <option value="te">Telugu</option>
+                                <option value="tl">Filipino</option>
+                                <option value="tr">Turkish</option>
+                                <option value="ur">Urdu</option>
+                                <option value="uz">Uzbek</option>
                             </select>
                         </div>
                         <div class="option-group">
-                            <label for="modelSelect">Model:</label>
-                            <select id="modelSelect" class="pixel-select">
-                                <option value="gpt-4o-transcribe">GPT-4o Transcribe (Best)</option>
-                                <option value="gpt-4o-mini-transcribe">GPT-4o Mini (Fast)</option>
-                                <option value="whisper-1">Whisper-1 (Timestamps)</option>
+                            <label for="speakerDetection">Speaker Detection:</label>
+                            <select id="speakerDetection" class="pixel-select">
+                                <option value="auto">Auto-detect speakers</option>
+                                <option value="single">Single speaker</option>
+                                <option value="2">2 speakers</option>
+                                <option value="3">3 speakers</option>
+                                <option value="4">4 speakers</option>
+                                <option value="5">5+ speakers</option>
                             </select>
                         </div>
                         <button class="pixel-btn primary transcribe-btn" id="transcribeBtn" disabled>
@@ -131,9 +211,15 @@
 
                 <!-- Structured Content -->
                 <div class="structured-content" id="structuredContent" hidden>
-                    <h3>AI Structured Content</h3>
-                    <div class="structure-display" id="structureDisplay">
-                        <!-- AI-structured sections will appear here -->
+                    <div class="structure-header">
+                        <h3>Structured Content</h3>
+                        <div class="structure-controls">
+                            <button class="pixel-btn" id="addSectionBtn">+ Add Section</button>
+                            <button class="pixel-btn" id="resetStructureBtn">↻ Reset</button>
+                        </div>
+                    </div>
+                    <div class="structure-editor" id="structureEditor">
+                        <!-- Editable structured sections will appear here -->
                     </div>
                 </div>
             </section>

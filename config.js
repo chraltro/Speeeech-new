@@ -59,7 +59,7 @@ const CONFIG = {
     // Cloud deployment configuration (for future use)
     cloud: {
         backend: {
-            url: process.env.BACKEND_URL || 'https://api.speeeech.app',
+            url: 'https://api.speeeech.app',
             endpoints: {
                 transcribe: '/api/transcribe',
                 structure: '/api/structure',
@@ -69,16 +69,16 @@ const CONFIG = {
         auth: {
             enabled: false,
             provider: 'auth0', // or 'firebase', 'supabase', etc.
-            redirectUri: process.env.AUTH_REDIRECT_URI
+            redirectUri: ''
         },
         storage: {
             provider: 'supabase', // or 'firebase', 'aws-s3', etc.
-            bucket: process.env.STORAGE_BUCKET
+            bucket: ''
         },
         analytics: {
             enabled: false,
             provider: 'google-analytics',
-            trackingId: process.env.GA_TRACKING_ID
+            trackingId: ''
         }
     },
     
